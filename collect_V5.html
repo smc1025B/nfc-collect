@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NFC 集點闖關抽獎卡</title>
+  <style>
+    :root {
+      --bg: linear-gradient(135deg, #fff8f0 0%, #f3e8ff 100%);
+      --card: #ffffff;
+      --primary: #e05a47;
+      --primary-dark: #c44533;
+      --accent: #2e8b57;
+      --text: #2b2623;
+      --muted: #78716c;
+      --border: #eadfd5;
+      --shadow: 0 10px 28px rgba(43, 38, 35, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* 全螢幕華麗特效畫布 */
+    #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 2000;
+    }
+
+    .container { width: 100%; max-width: 440px; }
+
+    .header {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .header h1 {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 6px;
+      user-select: none;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .header p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 22px;
+      padding: 22px 18px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    /* NFC 感應與手動備援按鈕區 */
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .btn-nfc {
+      width: 100%;
+      padding: 13px 16px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(90deg, #2563eb, #4f46e5);
+      color: #ffffff;
+      font-size: 0.98rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    .btn-nfc:active { transform: scale(0.98); }
+
+    .btn-nfc.scanning {
+      background: linear-gradient(90deg, #059669, #10b981);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+      animation: pulseNfc 1.8s infinite;
+    }
+
+    .btn-manual {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1.5px solid #d6c8bc;
+      border-radius: 12px;
+      background: #faf7f4;
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .btn-manual:hover { background: #f3ece5; }
+    .btn-manual:active { transform: scale(0.98); }
+
+    @keyframes pulseNfc {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.82; }
+    }
+
+    /* 進度條 */
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 10px;
+      background: #f1e8e0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #f59e0b, var(--primary));
+      border-radius: 999px;
+      transition: width 0.4s ease;
+    }
+
+    /* 彈性集點格 */
+    .stamp-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .stamp-slot {
+      min-height: 82px;
+      border-radius: 14px;
+      border: 2px dashed #d6c8bc;
+      background: #faf7f4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 4px;
+      text-align: center;
+      transition: all 0.3s ease;
+    }
+
+    .stamp-slot.collected {
+      border-style: solid;
+      border-color: var(--primary);
+      background: #fff1ee;
+      transform: scale(1.03);
+      box-shadow: 0 4px 12px rgba(224, 90, 71, 0.18);
+    }
+
+    .stamp-icon {
+      font-size: 1.5rem;
+      filter: grayscale(100%) opacity(0.35);
+      transition: all 0.3s ease;
+      margin-bottom: 4px;
+    }
+
+    .stamp-slot.collected .stamp-icon {
+      filter: none;
+      transform: scale(1.1);
+    }
+
+    .stamp-name {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--muted);
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .stamp-slot.collected .stamp-name { color: var(--primary-dark); }
+
+    /* 訊息提示條 */
+    .toast {
+      display: none;
+      background: #eef8f1;
+      border: 1px solid #a7d7b8;
+      color: #1f6b40;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-align: center;
+      margin-top: 12px;
+    }
+
+    .toast.error {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #b91c1c;
+    }
+
+    /* 抽獎轉盤區 */
+    .wheel-section { text-align: center; }
+
+    .wheel-title {
+      font-size: 1.1rem;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+
+    .wheel-wrapper {
+      position: relative;
+      width: 244px;
+      height: 244px;
+      margin: 0 auto 18px;
+    }
+
+    .wheel-pointer {
+      position: absolute;
+      top: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 12px solid transparent;
+      border-right: 12px solid transparent;
+      border-top: 22px solid var(--text);
+      z-index: 10;
+    }
+
+    #wheelCanvas {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+      transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99);
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-primary:active:not(:disabled) { transform: scale(0.98); }
+    .btn-primary:disabled {
+      background: #d6ccc2;
+      color: #8c8279;
+      cursor: not-allowed;
+    }
+
+    /* 中獎兌換券 */
+    .prize-ticket {
+      display: none;
+      background: #fffbeb;
+      border: 2px dashed #f59e0b;
+      border-radius: 16px;
+      padding: 18px 16px;
+      margin-top: 14px;
+      text-align: center;
+    }
+
+    .prize-ticket.redeemed {
+      background: #f3f4f6;
+      border-color: #9ca3af;
+      opacity: 0.85;
+    }
+
+    .prize-badge {
+      display: inline-block;
+      background: #f59e0b;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .prize-ticket.redeemed .prize-badge { background: #6b7280; }
+
+    .prize-name {
+      font-size: 1.32rem;
+      font-weight: 800;
+      color: #b45309;
+      margin-bottom: 12px;
+    }
+
+    .prize-ticket.redeemed .prize-name {
+      color: #4b5563;
+      text-decoration: line-through;
+    }
+
+    .btn-redeem {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-redeem:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+
+    .footer-note {
+      text-align: center;
+      margin-top: 6px;
+      font-size: 0.75rem;
+      color: #a8a29e;
+    }
+
+    /* ========= 華麗慶祝彈窗 ========= */
+    .celebrate-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 16, 28, 0.65);
+      backdrop-filter: blur(5px);
+      z-index: 1500;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .celebrate-overlay.open { display: flex; }
+
+    .celebrate-card {
+      background: linear-gradient(145deg, #ffffff 0%, #fff7ed 100%);
+      width: 100%;
+      max-width: 340px;
+      border-radius: 26px;
+      padding: 30px 22px 24px;
+      text-align: center;
+      border: 3px solid #fbbf24;
+      box-shadow: 0 0 40px rgba(251, 191, 36, 0.55), 0 18px 36px rgba(0, 0, 0, 0.25);
+      animation: popIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.5) rotate(-4deg); opacity: 0; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .celebrate-icon {
+      font-size: 4rem;
+      line-height: 1.1;
+      margin-bottom: 10px;
+      display: inline-block;
+      animation: bounceIcon 0.8s ease infinite alternate;
+    }
+
+    @keyframes bounceIcon {
+      from { transform: translateY(0) scale(1); }
+      to { transform: translateY(-8px) scale(1.1); }
+    }
+
+    .celebrate-title {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--primary);
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+    }
+
+    .celebrate-main {
+      font-size: 1.55rem;
+      font-weight: 900;
+      color: var(--text);
+      margin-bottom: 10px;
+      line-height: 1.3;
+    }
+
+    .celebrate-sub {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    .celebrate-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-replay {
+      flex: 1;
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fcd34d;
+      border-radius: 12px;
+      padding: 11px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-ok {
+      flex: 1.4;
+      background: linear-gradient(90deg, #f59e0b, var(--primary));
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 11px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(224, 90, 71, 0.35);
+    }
+
+    /* ========= 隱藏式後台管理介面與共用彈窗 (Modal) ========= */
+    .admin-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 24, 27, 0.65);
+      backdrop-filter: blur(4px);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+
+    .admin-overlay.open { display: flex; }
+
+    .admin-modal {
+      background: #ffffff;
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+
+    .admin-header {
+      background: #2b2623;
+      color: #ffffff;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .admin-header h2 { font-size: 1.08rem; font-weight: 700; }
+
+    .btn-close {
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+      border: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    .admin-tabs {
+      display: flex;
+      background: #f5f2ee;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .admin-tab {
+      flex: 1;
+      padding: 11px 6px;
+      border: none;
+      background: transparent;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 3px solid transparent;
+    }
+
+    .admin-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      background: #ffffff;
+    }
+
+    .admin-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .form-group { margin-bottom: 14px; }
+
+    .form-group label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .form-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .input-text {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #d6c8bc;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+
+    .pin-error {
+      color: #dc2626;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-top: 6px;
+      display: none;
+    }
+
+    .manual-banner {
+      display: none;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1d4ed8;
+      padding: 9px 11px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 12px;
+      line-height: 1.4;
+    }
+
+    .item-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 8px;
+      background: #faf7f4;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .item-row input {
+      padding: 6px 8px;
+      border: 1px solid #d6c8bc;
+      border-radius: 8px;
+      font-size: 0.84rem;
+    }
+
+    .w-icon { width: 46px; text-align: center; }
+    .w-name { flex: 1; min-width: 110px; }
+    .w-match { flex: 1.2; min-width: 120px; }
+    .w-color { width: 42px; height: 32px; padding: 2px !important; cursor: pointer; }
+
+    .btn-sm {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #d6c8bc;
+      background: #fff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .btn-sm:hover { background: #f5f0eb; }
+    .btn-del { color: #dc2626; border-color: #fca5a5; }
+    .btn-add {
+      width: 100%;
+      padding: 9px;
+      border: 1.5px dashed var(--primary);
+      background: #fff6f4;
+      color: var(--primary);
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    .nfc-url-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+      font-size: 0.78rem;
+    }
+
+    .nfc-url-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 700;
+    }
+
+    .nfc-url-code {
+      display: block;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      padding: 6px 8px;
+      border-radius: 6px;
+      word-break: break-all;
+      color: #334155;
+      font-family: monospace;
+      font-size: 0.82rem;
+    }
+
+    .admin-footer {
+      padding: 14px 20px;
+      background: #faf7f4;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+    }
+
+    .btn-save {
+      flex: 1;
+      min-width: 130px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .btn-export {
+      flex: 1;
+      min-width: 160px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 全螢幕彩色紙花／煙火畫布 -->
+  <canvas id="fxCanvas"></canvas>
+
+  <!-- 內嵌設定檔（匯出新 HTML 時會自動更新此處 JSON） -->
+  <script id="app-config" type="application/json">
+  {
+    "version": 1,
+    "title": "🎯 NFC 集點闖關抽獎",
+    "subtitle": "用手機感應各攤位 NFC 貼紙（或輸入通關文字），集滿點數立即抽大獎！",
+    "requiredStamps": 5,
+    "staffPin": "1234",
+    "booths": [
+      { "icon": "🎨", "name": "AI 繪圖攤", "matchText": "AI 繪圖攤" },
+      { "icon": "☕", "name": "熱轉印攤", "matchText": "熱轉印攤" },
+      { "icon": "📱", "name": "AR 互動攤", "matchText": "AR 互動攤" },
+      { "icon": "🥽", "name": "VR 展間攤", "matchText": "VR 展間攤" },
+      { "icon": "🎁", "name": "文創驚喜攤", "matchText": "文創驚喜攤" }
+    ],
+    "prizes": [
+      { "label": "特獎：客製馬克杯", "color": "#f87171" },
+      { "label": "貳獎：文創帆布袋", "color": "#fbbf24" },
+      { "label": "參獎：NFC 書籤", "color": "#34d399" },
+      { "label": "肆獎：精美杯墊", "color": "#60a5fa" },
+      { "label": "伍獎：限量貼紙組", "color": "#a78bfa" },
+      { "label": "參加獎：神秘小禮", "color": "#f472b6" }
+    ]
+  }
+  </script>
+
+  <div class="container">
+    <div class="header">
+      <!-- 隱藏後台觸發點：連續點擊標題 5 下 -->
+      <h1 id="mainTitle">🎯 NFC 集點闖關抽獎</h1>
+      <p id="mainSubtitle">用手機感應各攤位 NFC 貼紙（或輸入通關文字），集滿點數立即抽大獎！</p>
+    </div>
+
+    <!-- 集點卡主卡片 -->
+    <section class="card">
+      <div class="action-stack">
+        <button class="btn-nfc" id="nfcScanBtn" onclick="startNfcScan()">
+          📡 點擊開啟 NFC 感應掃描
+        </button>
+        <button class="btn-manual" id="manualBtn" onclick="openManualModal(false)">
+          ⌨️ 手動輸入通關文字（iPhone / 備援用）
+        </button>
+      </div>
+
+      <div class="progress-header">
+        <span>我的集點進度</span>
+        <span id="progressText">0 / 5 點</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="progressBar"></div>
+      </div>
+
+      <div class="stamp-grid" id="stampGrid"></div>
+      <div class="toast" id="toastMsg"></div>
+    </section>
+
+    <!-- 抽獎轉盤區 -->
+    <section class="card wheel-section">
+      <div class="wheel-title" id="wheelTitle">🎡 集滿 5 點幸運轉盤</div>
+      <div class="wheel-wrapper">
+        <div class="wheel-pointer"></div>
+        <canvas id="wheelCanvas" width="300" height="300"></canvas>
+      </div>
+
+      <button class="btn-primary" id="spinBtn" onclick="spinWheel()" disabled>
+        🔒 還差 5 點即可解鎖抽獎
+      </button>
+
+      <!-- 中獎兌換券 -->
+      <div class="prize-ticket" id="prizeTicket">
+        <div class="prize-badge" id="prizeBadge">🎉 恭喜中獎（未兌換）</div>
+        <div class="prize-name" id="prizeName"></div>
+        <button class="btn-redeem" id="redeemBtn" onclick="redeemPrize()">
+          🔑 工作人員密碼核銷
+        </button>
+      </div>
+    </section>
+
+    <div class="footer-note">NFC 互動集點系統｜支援 Android NFC 感應與 iPhone 手動輸入通關文字</div>
+  </div>
+
+  <!-- ========= 華麗慶祝彈窗 ========= -->
+  <div class="celebrate-overlay" id="celebrateOverlay">
+    <div class="celebrate-card">
+      <div class="celebrate-icon" id="celIcon">🎉</div>
+      <div class="celebrate-title" id="celTitle">集點成功！</div>
+      <div class="celebrate-main" id="celMain"></div>
+      <div class="celebrate-sub" id="celSub"></div>
+      <div class="celebrate-actions">
+        <button class="btn-replay" onclick="replayCelebration()">🔊 重播語音</button>
+        <button class="btn-ok" onclick="closeCelebrate()">太棒了！</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========= 手動輸入通關文字彈窗（iPhone / 備援） ========= -->
+  <div class="admin-overlay" id="manualOverlay" style="z-index: 1550;">
+    <div class="admin-modal" style="max-width: 360px;">
+      <div class="admin-header">
+        <h2>⌨️ 手動輸入通關文字</h2>
+        <button class="btn-close" onclick="closeManualModal()">✕</button>
+      </div>
+      <div class="admin-body">
+        <div id="manualFallbackBanner" class="manual-banner">
+          💡 偵測到此裝置或瀏覽器不支援網頁 NFC 感應（如 iPhone Safari），請直接輸入各攤位的通關文字即可集點！
+        </div>
+        <div class="form-group">
+          <label>請輸入攤位通關文字</label>
+          <input type="text" id="manualInput" class="input-text" placeholder="請輸入現場攤位提供的通關文字" autocomplete="off" />
+          <div id="manualError" class="pin-error"></div>
+        </div>
+        <button class="btn-primary" onclick="submitManualText()">✅ 送出完成集點</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========= 自製密碼輸入彈窗（共用：後台登入 / 獎品核銷） ========= -->
+  <div class="admin-overlay" id="pinOverlay" style="z-index: 1600;">
+    <div class="admin-modal" style="max-width: 340px;">
+      <div class="admin-header">
+        <h2 id="pinModalTitle">🔑 請輸入密碼</h2>
+        <button class="btn-close" onclick="closePinModal()">✕</button>
+      </div>
+      <div class="admin-body">
+        <div class="form-group">
+          <label id="pinModalLabel">密碼</label>
+          <input type="password" id="pinInput" class="input-text" inputmode="numeric" placeholder="請輸入密碼" autocomplete="off" />
+          <div id="pinError" class="pin-error">❌ 密碼錯誤，請重新輸入！</div>
+        </div>
+        <button class="btn-primary" id="pinSubmitBtn" onclick="submitPin()">確認</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========= 隱藏式後台管理介面 ========= -->
+  <div class="admin-overlay" id="adminOverlay">
+    <div class="admin-modal">
+      <div class="admin-header">
+        <h2>⚙️ 活動後台管理與設定</h2>
+        <button class="btn-close" onclick="closeAdmin()">✕</button>
+      </div>
+
+      <div class="admin-tabs">
+        <button class="admin-tab active" onclick="switchTab('basic', this)">基本與核銷</button>
+        <button class="admin-tab" onclick="switchTab('booths', this)">攤位與感應文字</button>
+        <button class="admin-tab" onclick="switchTab('prizes', this)">轉盤獎項</button>
+        <button class="admin-tab" onclick="switchTab('nfc', this)">寫入文字與測試</button>
+      </div>
+
+      <div class="admin-body">
+        <!-- 分頁 1：基本與核銷 -->
+        <div class="tab-pane active" id="pane-basic">
+          <div class="form-group">
+            <label>活動主標題</label>
+            <input type="text" id="cfgTitle" class="input-text" />
+          </div>
+          <div class="form-group">
+            <label>活動副標題說明</label>
+            <input type="text" id="cfgSubtitle" class="input-text" />
+          </div>
+          <div class="form-group">
+            <label>解鎖抽獎所需集點數（門檻）</label>
+            <input type="number" id="cfgRequired" class="input-text" min="1" max="50" />
+            <div class="form-hint">可設定小於或等於總攤位數（例如共 5 個攤位，集滿任 3 點即可抽獎）。</div>
+          </div>
+          <div class="form-group">
+            <label>工作人員兌換核銷碼（亦為後台登入密碼）</label>
+            <input type="text" id="cfgPin" class="input-text" />
+            <div class="form-hint">核銷中獎券及下次開啟隱藏後台時皆使用此密碼。</div>
+          </div>
+          <hr style="border:none;border-top:1px dashed #e5ddd5;margin:16px 0;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-sm btn-del" onclick="resetUserProgress()">🗑️ 清除本機集點/抽獎紀錄</button>
+            <button class="btn-sm" onclick="factoryResetConfig()">🔄 恢復出廠預設設定</button>
+          </div>
+        </div>
+
+        <!-- 分頁 2：攤位與感應文字設定 -->
+        <div class="tab-pane" id="pane-booths">
+          <div class="form-hint" style="margin-bottom:10px;">欄位依序為：圖示、攤位顯示名稱、NFC 感應／手動輸入的「通關文字」</div>
+          <div id="boothEditorList"></div>
+          <button class="btn-add" onclick="addBoothRow()">＋ 新增一個感應攤位</button>
+        </div>
+
+        <!-- 分頁 3：轉盤獎項設定 -->
+        <div class="tab-pane" id="pane-prizes">
+          <div class="form-hint" style="margin-bottom:10px;">自由設定轉盤扇區配色與獎項名稱（至少保留 2 個獎項）</div>
+          <div id="prizeEditorList"></div>
+          <button class="btn-add" onclick="addPrizeRow()">＋ 新增一個轉盤獎項</button>
+        </div>
+
+        <!-- 分頁 4：NFC 寫入文字與現場測試 -->
+        <div class="tab-pane" id="pane-nfc">
+          <div class="form-hint" style="margin-bottom:10px;">
+            請先按下方「儲存套用」，再將下方文字寫入 NFC 貼紙（選「文字 Text」類型），或提供給 iPhone 用戶手動輸入集點。
+          </div>
+          <div id="nfcTextList"></div>
+        </div>
+      </div>
+
+      <div class="admin-footer">
+        <button class="btn-save" onclick="saveAdminSettings()">💾 儲存設定並套用</button>
+        <button class="btn-export" onclick="exportConfiguredHtml()">📥 匯出含新設定的完整 HTML</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ========= 1. 音效引擎（Web Audio API，免外部音檔） =========
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(ctx, freq, startTime, duration, type = "triangle", volume = 0.18) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.02);
+    }
+
+    function playStampSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      notes.forEach((n, idx) => {
+        playTone(ctx, n, now + idx * 0.09, 0.25, "triangle", 0.2);
+      });
+    }
+
+    function playWinSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const melody = [
+        { f: 523.25, t: 0.00, d: 0.14 },
+        { f: 659.25, t: 0.13, d: 0.14 },
+        { f: 783.99, t: 0.26, d: 0.14 },
+        { f: 1046.50, t: 0.40, d: 0.26 },
+        { f: 783.99, t: 0.68, d: 0.14 },
+        { f: 1046.50, t: 0.84, d: 0.55 }
+      ];
+      melody.forEach(m => {
+        playTone(ctx, m.f, now + m.t, m.d, "triangle", 0.22);
+        playTone(ctx, m.f * 0.5, now + m.t, m.d, "sine", 0.12);
+      });
+    }
+
+    function speakText(text) {
+      if (!("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = "zh-TW";
+        utter.rate = 1.0;
+        utter.pitch = 1.08;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+
+    // ========= 2. 華麗全螢幕紙花／煙火粒子特效 =========
+    const fxCanvas = document.getElementById("fxCanvas");
+    const fxCtx = fxCanvas.getContext("2d");
+    let particles = [];
+    let fxAnimId = null;
+
+    function resizeFxCanvas() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeFxCanvas);
+    resizeFxCanvas();
+
+    function launchConfetti(isBigWin = false) {
+      const colors = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#a78bfa", "#f472b6", "#fde047"];
+      const count = isBigWin ? 140 : 75;
+      const cx = fxCanvas.width / 2;
+      const cy = fxCanvas.height * 0.42;
+
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (isBigWin ? 6 : 4) + Math.random() * (isBigWin ? 12 : 8);
+        particles.push({
+          x: cx + (Math.random() - 0.5) * 60,
+          y: cy + (Math.random() - 0.5) * 40,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - (isBigWin ? 6 : 4),
+          size: 6 + Math.random() * 7,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rotation: Math.random() * 360,
+          rotSpeed: (Math.random() - 0.5) * 14,
+          gravity: 0.22,
+          alpha: 1,
+          decay: isBigWin ? 0.008 : 0.012
+        });
+      }
+
+      if (isBigWin) {
+        setTimeout(() => launchConfetti(false), 450);
+      }
+
+      if (!fxAnimId) animateFx();
+    }
+
+    function animateFx() {
+      fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+      particles = particles.filter(p => p.alpha > 0.02 && p.y < fxCanvas.height + 30);
+
+      particles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += p.gravity;
+        p.vx *= 0.99;
+        p.rotation += p.rotSpeed;
+        p.alpha -= p.decay;
+
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.max(0, p.alpha);
+        fxCtx.translate(p.x, p.y);
+        fxCtx.rotate((p.rotation * Math.PI) / 180);
+        fxCtx.fillStyle = p.color;
+        fxCtx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
+        fxCtx.restore();
+      });
+
+      if (particles.length > 0) {
+        fxAnimId = requestAnimationFrame(animateFx);
+      } else {
+        fxAnimId = null;
+      }
+    }
+
+    // ========= 3. 慶祝彈窗控制 =========
+    let lastCelebration = { isBigWin: false, speech: "" };
+
+    function openCelebrate({ icon, title, main, sub, isBigWin, speech }) {
+      lastCelebration = { isBigWin, speech };
+      document.getElementById("celIcon").textContent = icon;
+      document.getElementById("celTitle").textContent = title;
+      document.getElementById("celMain").textContent = main;
+      document.getElementById("celSub").textContent = sub;
+      document.getElementById("celebrateOverlay").classList.add("open");
+
+      launchConfetti(isBigWin);
+      if (isBigWin) playWinSound(); else playStampSound();
+      speakText(speech);
+    }
+
+    function replayCelebration() {
+      launchConfetti(lastCelebration.isBigWin);
+      if (lastCelebration.isBigWin) playWinSound(); else playStampSound();
+      speakText(lastCelebration.speech);
+    }
+
+    function closeCelebrate() {
+      document.getElementById("celebrateOverlay").classList.remove("open");
+    }
+
+    // ========= 4. 讀取內嵌設定與本機狀態 =========
+    const STATE_KEY = "nfc_text_stamp_state_v3";
+    const CONFIG_KEY = "nfc_text_stamp_config_v3";
+
+    function getEmbeddedConfig() {
+      return JSON.parse(document.getElementById("app-config").textContent);
+    }
+
+    function loadConfig() {
+      const embedded = getEmbeddedConfig();
+      try {
+        const savedRaw = localStorage.getItem(CONFIG_KEY);
+        if (savedRaw) {
+          const saved = JSON.parse(savedRaw);
+          if ((saved.version || 0) >= (embedded.version || 0)) return saved;
+        }
+      } catch (e) {}
+      return embedded;
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STATE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { stamps: [], prize: null, redeemed: false };
+    }
+
+    let config = loadConfig();
+    let state = loadState();
+    let isSpinning = false;
+    let currentRotation = 0;
+
+    function saveState() { localStorage.setItem(STATE_KEY, JSON.stringify(state)); }
+    function saveConfig() { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); }
+
+    // ========= 5. 隱藏後台觸發器與共用自製密碼彈窗 =========
+    let tapCount = 0;
+    let tapTimer = null;
+    let pinMode = null;
+
+    document.getElementById("mainTitle").addEventListener("click", () => {
+      tapCount++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { tapCount = 0; }, 2500);
+
+      if (tapCount >= 5) {
+        tapCount = 0;
+        openPinModal("admin");
+      }
+    });
+
+    function openPinModal(mode) {
+      pinMode = mode;
+      const titleEl = document.getElementById("pinModalTitle");
+      const labelEl = document.getElementById("pinModalLabel");
+      const btnEl = document.getElementById("pinSubmitBtn");
+      const inputEl = document.getElementById("pinInput");
+
+      if (mode === "admin") {
+        titleEl.textContent = "🔑 後台管理登入";
+        labelEl.textContent = "請輸入管理密碼（預設 1234）";
+        btnEl.textContent = "確認進入後台";
+      } else {
+        titleEl.textContent = "🔑 工作人員獎品核銷";
+        labelEl.textContent = "請工作人員輸入核銷密碼";
+        btnEl.textContent = "確認完成核銷";
+      }
+
+      inputEl.value = "";
+      document.getElementById("pinError").style.display = "none";
+      document.getElementById("pinOverlay").classList.add("open");
+      setTimeout(() => inputEl.focus(), 100);
+    }
+
+    function closePinModal() {
+      document.getElementById("pinOverlay").classList.remove("open");
+      pinMode = null;
+    }
+
+    function submitPin() {
+      const val = document.getElementById("pinInput").value.trim();
+      if (val !== String(config.staffPin)) {
+        document.getElementById("pinError").style.display = "block";
+        return;
+      }
+
+      const currentMode = pinMode;
+      closePinModal();
+
+      if (currentMode === "admin") {
+        openAdmin();
+      } else if (currentMode === "redeem") {
+        state.redeemed = true;
+        saveState();
+        renderAll();
+        showToast("✅ 核銷成功！已標記為已兌換。", false);
+      }
+    }
+
+    document.getElementById("pinInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitPin();
+    });
+
+    // ========= 6. Web NFC 直接感應 + 手動輸入備援 =========
+    let isNfcScanning = false;
+
+    async function startNfcScan() {
+      getAudioCtx();
+
+      if (!("NDEFReader" in window)) {
+        openManualModal(true);
+        return;
+      }
+
+      if (isNfcScanning) {
+        showToast("📡 NFC 感應已啟動中，請直接將手機背面靠近貼紙！", false);
+        return;
+      }
+
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        isNfcScanning = true;
+
+        const btn = document.getElementById("nfcScanBtn");
+        btn.classList.add("scanning");
+        btn.textContent = "🟢 NFC 感應中... 請將手機靠近攤位貼紙";
+        showToast("✅ 已啟動 NFC 感應！請將手機背面輕碰攤位 NFC 貼紙。", false);
+
+        ndef.onreadingerror = () => {
+          showToast("❌ 無法讀取此 NFC 貼紙，請重新靠近感應一次。", true);
+        };
+
+        ndef.onreading = (event) => {
+          let foundText = "";
+          for (const record of event.message.records) {
+            if (record.recordType === "text") {
+              const decoder = new TextDecoder(record.encoding || "utf-8");
+              foundText = decoder.decode(record.data).trim();
+              if (foundText) break;
+            }
+          }
+
+          if (!foundText) {
+            showToast("❌ 此 NFC 貼紙內沒有偵測到「純文字」紀錄。", true);
+            return;
+          }
+
+          collectStampByText(foundText);
+        };
+      } catch (err) {
+        showToast(`❌ 無法啟動 NFC：${err.message || "請確認手機已開啟 NFC 功能，或改用手動輸入通關文字"}`, true);
+      }
+    }
+
+    function openManualModal(fromUnsupportedNfc = false) {
+      getAudioCtx();
+      const inputEl = document.getElementById("manualInput");
+      const errEl = document.getElementById("manualError");
+      const bannerEl = document.getElementById("manualFallbackBanner");
+
+      inputEl.value = "";
+      errEl.style.display = "none";
+      errEl.textContent = "";
+      bannerEl.style.display = fromUnsupportedNfc ? "block" : "none";
+
+      document.getElementById("manualOverlay").classList.add("open");
+      setTimeout(() => inputEl.focus(), 120);
+    }
+
+    function closeManualModal() {
+      document.getElementById("manualOverlay").classList.remove("open");
+    }
+
+    function submitManualText() {
+      getAudioCtx();
+      const inputEl = document.getElementById("manualInput");
+      const errEl = document.getElementById("manualError");
+      const rawText = inputEl.value.trim();
+
+      if (!rawText) {
+        errEl.textContent = "❌ 請先輸入通關文字！";
+        errEl.style.display = "block";
+        return;
+      }
+
+      const result = collectStampByText(rawText);
+      if (result.status === "success") {
+        closeManualModal();
+      } else {
+        errEl.textContent = result.message;
+        errEl.style.display = "block";
+        inputEl.select();
+      }
+    }
+
+    document.getElementById("manualInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitManualText();
+    });
+
+    function normalizeText(str) {
+      return String(str || "").trim().toLowerCase();
+    }
+
+    function collectStampByText(scannedText) {
+      const target = normalizeText(scannedText);
+      const booth = config.booths.find(b => normalizeText(b.matchText) === target);
+
+      if (!booth) {
+        const msg = `❌ 查無通關文字「${scannedText}」，請確認文字是否輸入正確！`;
+        showToast(msg, true);
+        return { status: "invalid", message: msg };
+      }
+
+      const key = normalizeText(booth.matchText);
+      if (state.stamps.includes(key)) {
+        const msg = `💡 「${booth.name}」已經集過點囉！請前往其他攤位。`;
+        showToast(msg, false);
+        return { status: "duplicate", message: msg };
+      }
+
+      state.stamps.push(key);
+      saveState();
+      const validCount = getValidStampCount();
+      renderAll();
+
+      const subMsg = validCount >= config.requiredStamps
+        ? `已集滿 ${validCount} / ${config.requiredStamps} 點，立即解鎖幸運轉盤！`
+        : `目前集點進度：${validCount} / ${config.requiredStamps} 點，繼續加油！`;
+
+      showToast(`✅ 獲得「${booth.name}」印章！（${validCount}/${config.requiredStamps} 點）`, false);
+
+      openCelebrate({
+        icon: booth.icon,
+        title: "✨ 集點成功 ✨",
+        main: booth.name,
+        sub: subMsg,
+        isBigWin: false,
+        speech: `恭喜獲得，${booth.name}，集點成功！`
+      });
+
+      return { status: "success" };
+    }
+
+    function getValidStampCount() {
+      const validKeys = new Set(config.booths.map(b => normalizeText(b.matchText)));
+      return state.stamps.filter(k => validKeys.has(k)).length;
+    }
+
+    function showToast(msg, isError) {
+      const el = document.getElementById("toastMsg");
+      el.textContent = msg;
+      el.className = isError ? "toast error" : "toast";
+      el.style.display = "block";
+    }
+
+    // ========= 7. 繪製轉盤與抽獎邏輯 =========
+    function drawWheel() {
+      const canvas = document.getElementById("wheelCanvas");
+      const ctx = canvas.getContext("2d");
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const radius = cx - 4;
+      const prizes = config.prizes;
+      const arc = (2 * Math.PI) / prizes.length;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      prizes.forEach((p, i) => {
+        const startAngle = i * arc - Math.PI / 2;
+        const endAngle = startAngle + arc;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, startAngle, endAngle);
+        ctx.closePath();
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(startAngle + arc / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#ffffff";
+        const fontSize = prizes.length > 8 ? 11 : 13;
+        ctx.font = `bold ${fontSize}px sans-serif`;
+        const text = p.label.length > 10 ? p.label.slice(0, 9) + "…" : p.label;
+        ctx.fillText(text, radius - 14, 4);
+        ctx.restore();
+      });
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, 2 * Math.PI);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#2b2623";
+      ctx.stroke();
+    }
+
+    function spinWheel() {
+      const count = getValidStampCount();
+      if (isSpinning || count < config.requiredStamps || state.prize) return;
+
+      getAudioCtx();
+
+      isSpinning = true;
+      const spinBtn = document.getElementById("spinBtn");
+      spinBtn.disabled = true;
+      spinBtn.textContent = "🎡 轉盤旋轉中...";
+
+      const prizes = config.prizes;
+      const winIndex = Math.floor(Math.random() * prizes.length);
+      const sliceDeg = 360 / prizes.length;
+      const targetAngle = 360 - (winIndex * sliceDeg + sliceDeg / 2);
+      const extraSpins = 360 * 5;
+      currentRotation = extraSpins + targetAngle;
+
+      const canvas = document.getElementById("wheelCanvas");
+      canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+      setTimeout(() => {
+        isSpinning = false;
+        state.prize = prizes[winIndex].label;
+        saveState();
+        renderAll();
+        showToast(`🎉 恭喜抽中「${state.prize}」！請至服務台兌換。`, false);
+
+        openCelebrate({
+          icon: "🏆",
+          title: "🎉 恭喜幸運中獎 🎉",
+          main: state.prize,
+          sub: "請憑畫面至服務台由工作人員核銷領獎！",
+          isBigWin: true,
+          speech: `恭喜中獎！您抽中了，${state.prize}！`
+        });
+      }, 4100);
+    }
+
+    // ========= 8. 工作人員密碼核銷 =========
+    function redeemPrize() {
+      if (!state.prize || state.redeemed) return;
+      openPinModal("redeem");
+    }
+
+    // ========= 9. 前台畫面渲染 =========
+    function renderAll() {
+      document.title = config.title;
+      document.getElementById("mainTitle").textContent = config.title;
+      document.getElementById("mainSubtitle").textContent = config.subtitle;
+      document.getElementById("wheelTitle").textContent = `🎡 集滿 ${config.requiredStamps} 點幸運轉盤`;
+
+      const count = getValidStampCount();
+      const target = config.requiredStamps;
+      const pct = Math.min(100, Math.round((count / target) * 100));
+
+      document.getElementById("progressText").textContent = `${count} / ${target} 點`;
+      document.getElementById("progressBar").style.width = `${pct}%`;
+
+      const grid = document.getElementById("stampGrid");
+      grid.innerHTML = config.booths.map(b => {
+        const collected = state.stamps.includes(normalizeText(b.matchText));
+        return `
+          <div class="stamp-slot ${collected ? "collected" : ""}">
+            <div class="stamp-icon">${b.icon}</div>
+            <div class="stamp-name">${b.name}</div>
+          </div>
+        `;
+      }).join("");
+
+      const spinBtn = document.getElementById("spinBtn");
+      if (state.prize) {
+        spinBtn.disabled = true;
+        spinBtn.textContent = "✅ 已完成抽獎";
+      } else if (count >= target) {
+        spinBtn.disabled = false;
+        spinBtn.textContent = "🎁 點擊開始抽獎！";
+      } else {
+        spinBtn.disabled = true;
+        spinBtn.textContent = `🔒 還差 ${target - count} 點即可解鎖抽獎`;
+      }
+
+      const ticket = document.getElementById("prizeTicket");
+      const badge = document.getElementById("prizeBadge");
+      const prizeName = document.getElementById("prizeName");
+      const redeemBtn = document.getElementById("redeemBtn");
+
+      if (state.prize) {
+        ticket.style.display = "block";
+        prizeName.textContent = state.prize;
+        if (state.redeemed) {
+          ticket.classList.add("redeemed");
+          badge.textContent = "✔️ 已完成核銷兌換";
+          redeemBtn.disabled = true;
+          redeemBtn.textContent = "已兌換完畢";
+        } else {
+          ticket.classList.remove("redeemed");
+          badge.textContent = "🎉 恭喜中獎（未兌換）";
+          redeemBtn.disabled = false;
+          redeemBtn.textContent = "🔑 工作人員密碼核銷";
+        }
+      } else {
+        ticket.style.display = "none";
+      }
+
+      drawWheel();
+    }
+
+    // ========= 10. 後台管理邏輯 =========
+    function openAdmin() {
+      document.getElementById("cfgTitle").value = config.title;
+      document.getElementById("cfgSubtitle").value = config.subtitle;
+      document.getElementById("cfgRequired").value = config.requiredStamps;
+      document.getElementById("cfgPin").value = config.staffPin;
+
+      renderBoothEditors();
+      renderPrizeEditors();
+      renderNfcTextList();
+      document.getElementById("adminOverlay").classList.add("open");
+    }
+
+    function closeAdmin() {
+      document.getElementById("adminOverlay").classList.remove("open");
+    }
+
+    function switchTab(tabName, btn) {
+      document.querySelectorAll(".admin-tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(`pane-${tabName}`).classList.add("active");
+      if (tabName === "nfc") renderNfcTextList();
+    }
+
+    function renderBoothEditors() {
+      const container = document.getElementById("boothEditorList");
+      container.innerHTML = config.booths.map(b => `
+        <div class="item-row booth-row">
+          <input type="text" class="w-icon b-icon" value="${escapeAttr(b.icon)}" placeholder="圖示" />
+          <input type="text" class="w-name b-name" value="${escapeAttr(b.name)}" placeholder="攤位顯示名稱" />
+          <input type="text" class="w-match b-match" value="${escapeAttr(b.matchText)}" placeholder="NFC / 通關文字" />
+          <button class="btn-sm btn-del" onclick="removeRow(this, '.booth-row', 1)">刪除</button>
+        </div>
+      `).join("");
+    }
+
+    function addBoothRow() {
+      const container = document.getElementById("boothEditorList");
+      const nextNum = container.querySelectorAll(".booth-row").length + 1;
+      const defaultName = `第 ${nextNum} 攤位`;
+      const div = document.createElement("div");
+      div.className = "item-row booth-row";
+      div.innerHTML = `
+        <input type="text" class="w-icon b-icon" value="⭐" placeholder="圖示" />
+        <input type="text" class="w-name b-name" value="${defaultName}" placeholder="攤位顯示名稱" />
+        <input type="text" class="w-match b-match" value="${defaultName}" placeholder="NFC / 通關文字" />
+        <button class="btn-sm btn-del" onclick="removeRow(this, '.booth-row', 1)">刪除</button>
+      `;
+      container.appendChild(div);
+    }
+
+    function renderPrizeEditors() {
+      const container = document.getElementById("prizeEditorList");
+      container.innerHTML = config.prizes.map(p => `
+        <div class="item-row prize-row">
+          <input type="color" class="w-color p-color" value="${p.color}" />
+          <input type="text" class="w-name p-label" value="${escapeAttr(p.label)}" placeholder="獎項名稱" />
+          <button class="btn-sm btn-del" onclick="removeRow(this, '.prize-row', 2)">刪除</button>
+        </div>
+      `).join("");
+    }
+
+    function addPrizeRow() {
+      const palette = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c"];
+      const container = document.getElementById("prizeEditorList");
+      const count = container.querySelectorAll(".prize-row").length;
+      const color = palette[count % palette.length];
+      const div = document.createElement("div");
+      div.className = "item-row prize-row";
+      div.innerHTML = `
+        <input type="color" class="w-color p-color" value="${color}" />
+        <input type="text" class="w-name p-label" value="新獎項 ${count + 1}" placeholder="獎項名稱" />
+        <button class="btn-sm btn-del" onclick="removeRow(this, '.prize-row', 2)">刪除</button>
+      `;
+      container.appendChild(div);
+    }
+
+    function removeRow(btn, selector, minCount) {
+      if (document.querySelectorAll(selector).length <= minCount) {
+        alert(`至少需要保留 ${minCount} 筆項目！`);
+        return;
+      }
+      btn.closest(selector).remove();
+    }
+
+    function renderNfcTextList() {
+      const container = document.getElementById("nfcTextList");
+      container.innerHTML = config.booths.map((b, idx) => `
+        <div class="nfc-url-card">
+          <div class="nfc-url-head">
+            <span>${b.icon} ${b.name}</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" onclick="copyBoothText(${idx})">📋 複製文字</button>
+              <button class="btn-sm" onclick="simulateBoothTap(${idx})">⚡ 模擬感應</button>
+            </div>
+          </div>
+          <code class="nfc-url-code">${escapeHtml(b.matchText)}</code>
+        </div>
+      `).join("");
+    }
+
+    function copyBoothText(idx) {
+      const text = config.booths[idx].matchText;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => alert(`✅ 已複製文字：「${text}」`));
+      } else {
+        alert(`請手動複製文字：${text}`);
+      }
+    }
+
+    function simulateBoothTap(idx) {
+      const text = config.booths[idx].matchText;
+      closeAdmin();
+      collectStampByText(text);
+    }
+
+    function collectConfigFromForm() {
+      const booths = Array.from(document.querySelectorAll(".booth-row")).map(row => {
+        const name = row.querySelector(".b-name").value.trim() || "未命名攤位";
+        const matchText = row.querySelector(".b-match").value.trim() || name;
+        return {
+          icon: row.querySelector(".b-icon").value.trim() || "⭐",
+          name,
+          matchText
+        };
+      }).filter(b => b.matchText);
+
+      const prizes = Array.from(document.querySelectorAll(".prize-row")).map(row => ({
+        color: row.querySelector(".p-color").value || "#f87171",
+        label: row.querySelector(".p-label").value.trim()
+      })).filter(p => p.label);
+
+      if (booths.length < 1) { alert("請至少保留 1 個有效攤位。"); return null; }
+      if (prizes.length < 2) { alert("請至少保留 2 個有效轉盤獎項。"); return null; }
+
+      const staffPin = document.getElementById("cfgPin").value.trim();
+      if (!staffPin) { alert("請設定工作人員兌換核銷碼。"); return null; }
+
+      let req = parseInt(document.getElementById("cfgRequired").value, 10) || 1;
+      req = Math.max(1, Math.min(req, booths.length));
+
+      return {
+        version: Date.now(),
+        title: document.getElementById("cfgTitle").value.trim() || "🎯 NFC 集點闖關抽獎",
+        subtitle: document.getElementById("cfgSubtitle").value.trim(),
+        requiredStamps: req,
+        staffPin,
+        booths,
+        prizes
+      };
+    }
+
+    function saveAdminSettings() {
+      const newCfg = collectConfigFromForm();
+      if (!newCfg) return;
+      config = newCfg;
+      saveConfig();
+      renderAll();
+      renderNfcTextList();
+      alert("✅ 設定已儲存並即時套用！");
+    }
+
+    function exportConfiguredHtml() {
+      const newCfg = collectConfigFromForm();
+      if (!newCfg) return;
+      config = newCfg;
+      saveConfig();
+      renderAll();
+
+      const clone = document.documentElement.cloneNode(true);
+      clone.querySelector("#app-config").textContent = "\n  " + JSON.stringify(config, null, 2) + "\n  ";
+      clone.querySelector("#adminOverlay").classList.remove("open");
+      clone.querySelector("#pinOverlay").classList.remove("open");
+      clone.querySelector("#manualOverlay").classList.remove("open");
+      clone.querySelector("#celebrateOverlay").classList.remove("open");
+      clone.querySelector("#manualInput").value = "";
+      clone.querySelector("#manualError").style.display = "none";
+      clone.querySelector("#manualFallbackBanner").style.display = "none";
+      clone.querySelector("#toastMsg").style.display = "none";
+      clone.querySelector("#prizeTicket").style.display = "none";
+      clone.querySelector("#wheelCanvas").style.transform = "";
+      clone.querySelector("#stampGrid").innerHTML = "";
+
+      const nfcBtn = clone.querySelector("#nfcScanBtn");
+      nfcBtn.classList.remove("scanning");
+      nfcBtn.textContent = "📡 點擊開啟 NFC 感應掃描";
+
+      const htmlStr = "<!DOCTYPE html>\n" + clone.outerHTML;
+      const blob = new Blob([htmlStr], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "index.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function resetUserProgress() {
+      if (!confirm("確定要清除這支手機上的集點與抽獎紀錄嗎？")) return;
+      state = { stamps: [], prize: null, redeemed: false };
+      saveState();
+      document.getElementById("wheelCanvas").style.transform = "rotate(0deg)";
+      document.getElementById("toastMsg").style.display = "none";
+      renderAll();
+      alert("✅ 已清除本機集點紀錄。");
+    }
+
+    function factoryResetConfig() {
+      if (!confirm("確定要放棄本機修改，恢復成檔案原始預設值嗎？")) return;
+      localStorage.removeItem(CONFIG_KEY);
+      config = getEmbeddedConfig();
+      renderAll();
+      openAdmin();
+      alert("✅ 已恢復出廠預設設定。");
+    }
+
+    function escapeAttr(str) { return String(str).replace(/"/g, "&quot;"); }
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    // ========= 11. 啟動初始化 =========
+    renderAll();
+  </script>
+</body>
+</html>
